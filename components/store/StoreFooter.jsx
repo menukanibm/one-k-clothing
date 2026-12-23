@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { MapPin, Phone, Mail, Clock } from 'lucide-react';
 
 export function StoreFooter({ settings = {} }) {
-  const storeName = settings.StoreName || 'ONE-K (K One Clothing)';
+  const storeName = settings.StoreName || 'ONE-K';
   const address = settings.Address || 'Kurunegala, North Western Province, Sri Lanka';
   const phone = settings.Phone || 'Update phone in Admin Settings';
   const email = settings.Email || 'Update email in Admin Settings';

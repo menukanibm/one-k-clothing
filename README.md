@@ -1,6 +1,6 @@
-# ONE-K (K One Clothing) — Store Management System
+# ONE-K — Store Management System
 
-A full-stack retail storefront, POS billing terminal, inventory control, returns/exchanges, and analytics system for **ONE-K (K One Clothing)** in Kurunegala, Sri Lanka.
+A full-stack retail storefront, POS billing terminal, inventory control, returns/exchanges, and analytics system for **ONE-K Clothing** in Kurunegala, Sri Lanka.
 
 ## Tech Stack
 - **Framework:** Next.js 16 (App Router, JavaScript only)

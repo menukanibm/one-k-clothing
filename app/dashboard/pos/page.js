@@ -586,7 +586,7 @@ export default function POSPage() {
         <div className="mt-4 flex gap-2 no-print">
           <button
             type="button"
-            onClick={triggerReceiptPrint}
+            onClick={() => triggerReceiptPrint(receiptModal, settings)}
             className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-obsidian py-2.5 text-xs font-semibold text-bone hover:bg-charcoal"
           >
             <Printer className="h-4 w-4" />

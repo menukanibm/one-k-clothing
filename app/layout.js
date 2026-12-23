@@ -27,8 +27,8 @@ const jetbrains = JetBrains_Mono({
 
 export const metadata = {
   title: {
-    default: 'ONE-K | K One Clothing — Kurunegala',
-    template: '%s | ONE-K Clothing',
+    default: 'ONE-K — Kurunegala',
+    template: '%s | ONE-K',
   },
   description:
     'Modern Bangkok-imported fashion, footwear, bags, and accessories curated in Kurunegala, Sri Lanka.',

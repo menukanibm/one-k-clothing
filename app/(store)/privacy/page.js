@@ -3,7 +3,7 @@ import { ArrowLeft, ShieldCheck } from 'lucide-react';
 
 export const metadata = {
   title: 'Privacy Policy',
-  description: 'How ONE-K (K One Clothing) collects, uses, and protects your personal information.',
+  description: 'How ONE-K collects, uses, and protects your personal information.',
 };
 
 export default function PrivacyPolicyPage() {
@@ -22,7 +22,7 @@ export default function PrivacyPolicyPage() {
           <ShieldCheck className="h-5 w-5" />
         </div>
         <p className="text-xs font-semibold uppercase tracking-[0.22em] text-accent">
-          Legal · ONE-K (K One Clothing)
+          Legal · ONE-K
         </p>
         <h1 className="mt-1 font-serif text-3xl font-semibold text-obsidian sm:text-4xl">
           Privacy Policy
@@ -36,7 +36,7 @@ export default function PrivacyPolicyPage() {
             1. Information We Collect
           </h2>
           <p className="mt-2 text-ink-muted">
-            When you create an account, sign in with Google, or place an order with ONE-K (K One Clothing), we collect only the details needed to serve you:
+            When you create an account, sign in with Google, or place an order with ONE-K, we collect only the details needed to serve you:
           </p>
           <ul className="mt-3 list-disc space-y-1.5 pl-5 text-ink-muted">
             <li><strong className="text-obsidian">Full name</strong> — to personalize your account and label your orders.</li>

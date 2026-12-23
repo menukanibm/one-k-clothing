@@ -92,7 +92,7 @@ function LoginForm() {
           ONE-K
         </span>
         <span className="mt-0.5 block text-[10px] font-medium uppercase tracking-[0.28em] text-ink-muted">
-          K One Clothing · Kurunegala
+          Kurunegala
         </span>
       </Link>
 

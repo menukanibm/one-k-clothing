@@ -3,7 +3,7 @@ import { ArrowLeft, FileText } from 'lucide-react';
 
 export const metadata = {
   title: 'Terms of Service',
-  description: 'Terms governing orders, payments, returns, exchanges, and accounts at ONE-K (K One Clothing).',
+  description: 'Terms governing orders, payments, returns, exchanges, and accounts at ONE-K.',
 };
 
 export default function TermsOfServicePage() {
@@ -22,7 +22,7 @@ export default function TermsOfServicePage() {
           <FileText className="h-5 w-5" />
         </div>
         <p className="text-xs font-semibold uppercase tracking-[0.22em] text-accent">
-          Legal · ONE-K (K One Clothing)
+          Legal · ONE-K
         </p>
         <h1 className="mt-1 font-serif text-3xl font-semibold text-obsidian sm:text-4xl">
           Terms of Service
@@ -36,7 +36,7 @@ export default function TermsOfServicePage() {
             1. Ordering &amp; Availability
           </h2>
           <p className="mt-2 text-ink-muted">
-            All prices on ONE-K (K One Clothing) are listed in Sri Lankan Rupees (LKR). Because our Bangkok-imported pieces are stocked in limited quantities, item availability and final totals are confirmed by our server when your order is placed. If an item becomes unavailable before dispatch, we will contact you promptly to arrange an alternative or cancellation.
+            All prices on ONE-K are listed in Sri Lankan Rupees (LKR). Because our Bangkok-imported pieces are stocked in limited quantities, item availability and final totals are confirmed by our server when your order is placed. If an item becomes unavailable before dispatch, we will contact you promptly to arrange an alternative or cancellation.
           </p>
         </section>
 

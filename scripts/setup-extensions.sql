@@ -1,11 +1,11 @@
--- ONE-K (K One Clothing) Extension Tables
+-- ONE-K Extension Tables
 -- Strictly idempotent (IF NOT EXISTS). Does NOT alter or drop any existing tables.
 
 IF OBJECT_ID('dbo.ShopSettings', 'U') IS NULL
 BEGIN
   CREATE TABLE dbo.ShopSettings (
     SettingID INT NOT NULL PRIMARY KEY,
-    StoreName NVARCHAR(120) NOT NULL DEFAULT N'ONE-K (K One Clothing)',
+    StoreName NVARCHAR(120) NOT NULL DEFAULT N'ONE-K',
     Tagline NVARCHAR(200) NOT NULL DEFAULT N'Curated in Bangkok · Styled for Kurunegala',
     Address NVARCHAR(255) NOT NULL DEFAULT N'21 Bauddhaloka Mawatha, Kurunegala 60000',
     Phone NVARCHAR(40) NOT NULL DEFAULT N'+074 159 9339',
@@ -37,7 +37,7 @@ BEGIN
   )
   VALUES (
     1,
-    N'ONE-K (K One Clothing)',
+    N'ONE-K',
     N'Curated in Bangkok · Styled for Kurunegala',
     N'No.21 Bauddhaloka Mawatha, Kurunegala 60000, Sri Lanka',
     N'074 159 9339',

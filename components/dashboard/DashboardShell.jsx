@@ -91,11 +91,11 @@ export function DashboardShell({ children }) {
   const sidebarContent = (
     <div className="flex h-full flex-col bg-obsidian text-bone">
       <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-        <Link href="/dashboard" className="leading-none">
-          <span className="font-serif text-2xl font-bold tracking-[0.2em] text-white">
+        <Link href="/dashboard" className="leading-none shrink-0">
+          <span className="block whitespace-nowrap font-serif text-2xl font-bold tracking-[0.2em] text-white md:text-3xl">
             ONE-K
           </span>
-          <span className="mt-0.5 block text-[9px] uppercase tracking-[0.25em] text-amber-400">
+          <span className="mt-1 block whitespace-nowrap text-[9px] uppercase tracking-[0.25em] text-amber-400">
             Staff Console
           </span>
         </Link>

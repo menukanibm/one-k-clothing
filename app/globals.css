@@ -51,35 +51,14 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* 80mm thermal receipt print styles */
+/* Print styles for dashboard reports & general pages.
+   80 mm thermal receipts print from an isolated iframe (lib/printReceipt.js). */
 @media print {
-  body.printing-receipt * {
-    visibility: hidden !important;
-  }
-  body.printing-receipt #thermal-receipt,
-  body.printing-receipt #thermal-receipt * {
-    visibility: visible !important;
-  }
-  body.printing-receipt #thermal-receipt {
-    position: fixed !important;
-    left: 0 !important;
-    top: 0 !important;
-    width: 80mm !important;
-    max-width: 80mm !important;
-    margin: 0 !important;
-    padding: 4mm !important;
-    background: #ffffff !important;
-    color: #000000 !important;
-    box-shadow: none !important;
-    border: none !important;
-    font-size: 11px !important;
-  }
-
   .no-print {
     display: none !important;
   }
 
   @page {
-    margin: 6mm;
+    margin: 10mm;
   }
 }

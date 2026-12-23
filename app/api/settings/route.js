@@ -27,7 +27,7 @@ export async function PUT(request) {
 
   try {
     const body = await request.json().catch(() => ({}));
-    const storeName = String(body.StoreName || 'ONE-K (K One Clothing)').trim().slice(0, 120);
+    const storeName = String(body.StoreName || 'ONE-K').trim().slice(0, 120);
     const tagline = String(body.Tagline || '').trim().slice(0, 200);
     const address = String(body.Address || '').trim().slice(0, 255);
     const phone = String(body.Phone || '').trim().slice(0, 40);
