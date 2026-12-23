@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-obsidian: #111110;
+  --color-charcoal: #1e1d1b;
+  --color-ink-muted: #66635e;
+  --color-bone: #faf9f6;
+  --color-sand: #f2efe9;
+  --color-linen: #e6e1d7;
+  --color-accent: #b45309;
+  --color-accent-hover: #92400e;
+  --color-accent-soft: #fef3c7;
+  --color-success: #166534;
+  --color-danger: #991b1b;
+  --color-warning: #9a3412;
+
+  --font-sans: var(--font-plus-jakarta), "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-cormorant), "Cormorant Garamond", Georgia, serif;
+  --font-mono: var(--font-jetbrains), "JetBrains Mono", ui-monospace, monospace;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: #faf9f6;
+  color: #111110;
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Accessible keyboard focus */
+:focus-visible {
+  outline: 2px solid #b45309;
+  outline-offset: 2px;
+}
+
+/* Hide scrollbars cleanly where used */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Tabular numbers for pricing, POS & reports */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 80mm thermal receipt print styles */
+@media print {
+  body.printing-receipt * {
+    visibility: hidden !important;
+  }
+  body.printing-receipt #thermal-receipt,
+  body.printing-receipt #thermal-receipt * {
+    visibility: visible !important;
+  }
+  body.printing-receipt #thermal-receipt {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 !important;
+    padding: 4mm !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+    font-size: 11px !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  @page {
+    margin: 6mm;
+  }
+}
