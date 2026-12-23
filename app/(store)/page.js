@@ -136,7 +136,7 @@ export default async function HomePage() {
               </div>
               <div className="flex items-start gap-2">
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-                <span>Easy 7-day exchanges</span>
+                <span>7-day exchanges only</span>
               </div>
             </div>
           </div>

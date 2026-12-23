@@ -141,7 +141,7 @@ export function ThermalReceipt({ receipt, store = {} }) {
 
       <div className="text-center text-[10px] leading-snug break-words">
         <p>{footerNote}</p>
-        <p className="mt-1">Exchanges within 7 days with receipt &amp; tags.</p>
+        <p className="mt-1">Exchanges only within 7 days (no refunds) with receipt &amp; tags.</p>
       </div>
     </div>
   );

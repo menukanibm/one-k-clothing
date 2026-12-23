@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Plus,
   Search,
@@ -15,7 +15,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { canSeeCostPrice, hasPermission } from '@/lib/permissions';
 import { Badge, EmptyState } from '@/components/ui/Feedback';
 import { ConfirmDialog, Modal } from '@/components/ui/Modal';
-import { CloudinaryUpload } from '@/components/ui/CloudinaryUpload';
+import { ProductMediaManager } from '@/components/ui/ProductMediaManager';
 import { formatLKR } from '@/lib/format';
 
 const EMPTY_VARIANT = () => ({
@@ -41,6 +41,8 @@ export default function DashboardProductsPage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [loadingEdit, setLoadingEdit] = useState(false);
+  const [mediaUploading, setMediaUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deactivateTarget, setDeactivateTarget] = useState(null);
 
@@ -52,9 +54,22 @@ export default function DashboardProductsPage() {
     costPrice: '',
     sellingPrice: '',
     imageUrl: '',
+    media: [],
     isActive: true,
     variants: [EMPTY_VARIANT()],
   });
+
+  const variantColors = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          (form.variants || [])
+            .map((v) => String(v.color || '').trim())
+            .filter(Boolean)
+        )
+      ),
+    [form.variants]
+  );
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -91,6 +106,7 @@ export default function DashboardProductsPage() {
 
   function openCreate() {
     setEditing(null);
+    setMediaUploading(false);
     setForm({
       productName: '',
       categoryId: categories[0]?.CategoryID ? String(categories[0].CategoryID) : '',
@@ -99,14 +115,23 @@ export default function DashboardProductsPage() {
       costPrice: '',
       sellingPrice: '',
       imageUrl: '',
+      media: [],
       isActive: true,
       variants: [EMPTY_VARIANT()],
     });
     setModalOpen(true);
   }
 
-  function openEdit(product) {
+  async function openEdit(product) {
     setEditing(product);
+    setMediaUploading(false);
+    setLoadingEdit(true);
+
+    // Seed initial modal state quickly with legacy ImageUrl fallback
+    const initialMedia = product.ImageUrl
+      ? [{ MediaId: null, MediaType: 'image', MediaUrl: product.ImageUrl, ColorName: '' }]
+      : [];
+
     setForm({
       productName: product.ProductName || '',
       categoryId: String(product.CategoryID || ''),
@@ -115,6 +140,7 @@ export default function DashboardProductsPage() {
       costPrice: product.CostPrice !== undefined ? String(product.CostPrice) : '',
       sellingPrice: String(product.SellingPrice || ''),
       imageUrl: product.ImageUrl || '',
+      media: initialMedia,
       isActive: Boolean(product.IsActive),
       variants:
         (product.variants || []).length > 0
@@ -129,6 +155,30 @@ export default function DashboardProductsPage() {
           : [EMPTY_VARIANT()],
     });
     setModalOpen(true);
+
+    try {
+      const res = await fetch(`/api/products/${product.ProductID}`, { cache: 'no-store' });
+      if (res.ok) {
+        const d = await res.json();
+        const full = d.product;
+        if (full) {
+          setEditing(full);
+          setForm((prev) => ({
+            ...prev,
+            media: Array.isArray(full.media)
+              ? full.media.map((m) => ({
+                  MediaId: m.MediaId ?? null,
+                  MediaType: m.MediaType,
+                  MediaUrl: m.MediaUrl,
+                  ColorName: m.ColorName || '',
+                }))
+              : initialMedia,
+          }));
+        }
+      }
+    } finally {
+      setLoadingEdit(false);
+    }
   }
 
   function updateVariantField(idx, field, val) {
@@ -154,6 +204,12 @@ export default function DashboardProductsPage() {
           supplierId: form.supplierId ? Number(form.supplierId) : null,
           costPrice: Number(form.costPrice),
           sellingPrice: Number(form.sellingPrice),
+          media: (form.media || []).map((m, idx) => ({
+            mediaType: m.MediaType,
+            mediaUrl: m.MediaUrl,
+            colorName: m.ColorName || null,
+            sortOrder: idx,
+          })),
         }),
       });
       const data = await res.json();
@@ -359,9 +415,11 @@ export default function DashboardProductsPage() {
       {/* Product Create/Edit Modal */}
       <Modal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          if (!mediaUploading && !saving) setModalOpen(false);
+        }}
         title={editing ? `Edit: ${editing.ProductName}` : 'Add New Product'}
-        subtitle="Images upload directly to Cloudinary (max 5 MB, images only)."
+        subtitle="Upload multiple images (≤ 5 MB) and videos (≤ 50 MB, max 2) to Cloudinary."
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleSave} className="space-y-4">
@@ -448,12 +506,26 @@ export default function DashboardProductsPage() {
 
             <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-obsidian mb-1">
-                Product Image (Cloudinary)
+                Product Media (Images &amp; Videos)
               </label>
-              <CloudinaryUpload
-                value={form.imageUrl}
-                onChange={(url) => setForm({ ...form, imageUrl: url })}
-              />
+              {loadingEdit ? (
+                <div className="rounded-xl border border-linen bg-white p-6 text-center text-xs text-ink-muted">
+                  Loading product media…
+                </div>
+              ) : (
+                <ProductMediaManager
+                  items={form.media}
+                  onChange={(updater) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      media: typeof updater === 'function' ? updater(prev.media) : updater,
+                    }))
+                  }
+                  variantColors={variantColors}
+                  onUploadingChange={setMediaUploading}
+                  disabled={saving}
+                />
+              )}
             </div>
           </div>
 
@@ -568,18 +640,23 @@ export default function DashboardProductsPage() {
           <div className="flex justify-end gap-2 border-t border-linen pt-4">
             <button
               type="button"
+              disabled={saving || mediaUploading}
               onClick={() => setModalOpen(false)}
-              className="rounded-lg border border-linen bg-white px-4 py-2 text-xs font-semibold text-obsidian"
+              className="rounded-lg border border-linen bg-white px-4 py-2 text-xs font-semibold text-obsidian disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || mediaUploading || loadingEdit}
               className="inline-flex items-center gap-2 rounded-lg bg-obsidian px-5 py-2 text-xs font-semibold text-bone hover:bg-charcoal disabled:opacity-50"
             >
-              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {editing ? 'Save Changes' : 'Create Product'}
+              {(saving || mediaUploading) && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {mediaUploading
+                ? 'Uploading Media…'
+                : editing
+                ? 'Save Changes'
+                : 'Create Product'}
             </button>
           </div>
         </form>

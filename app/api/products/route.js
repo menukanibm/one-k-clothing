@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getCurrentUser, requireAuth } from '@/lib/auth';
 import { getPool, sql, withTransaction } from '@/lib/db';
 import { canSeeCostPrice, isStaffRole, PERMISSIONS } from '@/lib/permissions';
+import { validateAndNormalizeMedia } from '@/lib/productMedia';
 import {
   createHttpError,
   jsonError,
@@ -234,6 +235,7 @@ export async function POST(request) {
     const costPrice = parseNonNegativeNumber(body.costPrice);
     const sellingPrice = parseNonNegativeNumber(body.sellingPrice);
     const imageUrl = String(body.imageUrl || '').trim();
+    const hasMedia = Object.prototype.hasOwnProperty.call(body, 'media') && body.media !== undefined;
     const variants = Array.isArray(body.variants) ? body.variants : [];
 
     if (!productName || productName.length > 150) {
@@ -245,11 +247,19 @@ export async function POST(request) {
     if (costPrice === null || sellingPrice === null) {
       return jsonError('Valid cost price and selling price are required.', 400);
     }
-    if (imageUrl && imageUrl.length > 255) {
-      return jsonError('Image URL must be 255 characters or fewer.', 400);
-    }
-    if (imageUrl && !/^https?:\/\//i.test(imageUrl)) {
-      return jsonError('Image URL must start with http:// or https://.', 400);
+
+    let normalizedMedia = null;
+    let coverImageUrl = imageUrl || null;
+    if (hasMedia) {
+      normalizedMedia = validateAndNormalizeMedia(body.media);
+      coverImageUrl = normalizedMedia.coverImageUrl;
+    } else {
+      if (imageUrl && imageUrl.length > 255) {
+        return jsonError('Image URL must be 255 characters or fewer.', 400);
+      }
+      if (imageUrl && !/^https:\/\/res\.cloudinary\.com\/ou0npwh8\//i.test(imageUrl)) {
+        return jsonError('Image URL must start with https://res.cloudinary.com/ou0npwh8/.', 400);
+      }
     }
     if (variants.length === 0) {
       return jsonError('Please add at least one product variant (size, color, SKU).', 400);
@@ -296,7 +306,7 @@ export async function POST(request) {
         .input('Description', sql.NVarChar(sql.MAX), description || null)
         .input('CostPrice', sql.Decimal(10, 2), costPrice)
         .input('SellingPrice', sql.Decimal(10, 2), sellingPrice)
-        .input('ImageUrl', sql.NVarChar(255), imageUrl || null)
+        .input('ImageUrl', sql.NVarChar(255), coverImageUrl || null)
         .query(`
           INSERT INTO dbo.Products (ProductName, CategoryID, SupplierID, Description, CostPrice, SellingPrice, ImageUrl, IsActive)
           OUTPUT INSERTED.*
@@ -304,6 +314,38 @@ export async function POST(request) {
         `);
 
       const product = pRes.recordset[0];
+      const insertedMedia = [];
+
+      if (normalizedMedia && normalizedMedia.items.length > 0) {
+        for (const m of normalizedMedia.items) {
+          const mRes = await new sql.Request(tx)
+            .input('ProductId', sql.Int, product.ProductID)
+            .input('MediaType', sql.VarChar(10), m.mediaType)
+            .input('MediaUrl', sql.NVarChar(500), m.mediaUrl)
+            .input('ColorName', sql.NVarChar(100), m.colorName)
+            .input('SortOrder', sql.Int, m.sortOrder)
+            .query(`
+              INSERT INTO dbo.ProductMedia (ProductId, MediaType, MediaUrl, ColorName, SortOrder)
+              OUTPUT INSERTED.*
+              VALUES (@ProductId, @MediaType, @MediaUrl, @ColorName, @SortOrder)
+            `);
+          insertedMedia.push(mRes.recordset[0]);
+        }
+      } else if (!hasMedia && coverImageUrl) {
+        const mRes = await new sql.Request(tx)
+          .input('ProductId', sql.Int, product.ProductID)
+          .input('MediaType', sql.VarChar(10), 'image')
+          .input('MediaUrl', sql.NVarChar(500), coverImageUrl)
+          .input('ColorName', sql.NVarChar(100), null)
+          .input('SortOrder', sql.Int, 0)
+          .query(`
+            INSERT INTO dbo.ProductMedia (ProductId, MediaType, MediaUrl, ColorName, SortOrder)
+            OUTPUT INSERTED.*
+            VALUES (@ProductId, @MediaType, @MediaUrl, @ColorName, @SortOrder)
+          `);
+        insertedMedia.push(mRes.recordset[0]);
+      }
+
       const insertedVariants = [];
 
       for (const v of cleanVariants) {
@@ -336,7 +378,7 @@ export async function POST(request) {
         }
       }
 
-      return { ...product, variants: insertedVariants };
+      return { ...product, variants: insertedVariants, media: insertedMedia };
     });
 
     return NextResponse.json({ product: created }, { status: 201 });

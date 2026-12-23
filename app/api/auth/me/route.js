@@ -18,7 +18,7 @@ export async function GET(request) {
   }
 }
 
-export async function PATCH(request) {
+async function handleProfileUpdate(request) {
   const { user, error } = await requireAuth(request);
   if (error) return error;
 
@@ -34,6 +34,7 @@ export async function PATCH(request) {
       return jsonError('Phone number must be 20 characters or fewer.', 400);
     }
 
+    // Explicitly NEVER update or accept AvatarUrl from this endpoint
     const pool = await getPool();
     await pool
       .request()
@@ -53,4 +54,12 @@ export async function PATCH(request) {
     console.error('Profile update error:', err.message);
     return jsonError('Unable to update profile.', 500);
   }
+}
+
+export async function PATCH(request) {
+  return handleProfileUpdate(request);
+}
+
+export async function PUT(request) {
+  return handleProfileUpdate(request);
 }

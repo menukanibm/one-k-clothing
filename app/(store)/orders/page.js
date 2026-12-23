@@ -1,30 +1,35 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
-import { Package, RotateCcw, ArrowRight } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Package, Repeat, ArrowRight, AlertTriangle } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/ui/ToastProvider';
 import { Badge, EmptyState, orderStatusTone, Skeleton } from '@/components/ui/Feedback';
 import { Modal } from '@/components/ui/Modal';
-import { formatDateTime, formatLKR } from '@/lib/format';
+import { formatDateTime, formatLKR, roundMoney } from '@/lib/format';
+import {
+  calculatePaidAmountForItem,
+  isHygieneRestrictedCategory,
+  isWithinExchangeWindow,
+} from '@/lib/exchanges';
 
 export default function OrdersPage() {
   const { user, loading: authLoading } = useAuth();
   const toast = useToast();
 
   const [orders, setOrders] = useState([]);
-  const [returns, setReturns] = useState([]);
+  const [exchanges, setExchanges] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Return request modal state
+  // Exchange request modal state (Exchanges Only — no returns or refunds)
   const [modalOrder, setModalOrder] = useState(null);
   const [selectedVariantId, setSelectedVariantId] = useState('');
-  const [returnType, setReturnType] = useState('Return');
-  const [returnQty, setReturnQty] = useState(1);
+  const [exchangeQty, setExchangeQty] = useState(1);
   const [reason, setReason] = useState('');
   const [replacementVariantId, setReplacementVariantId] = useState('');
+  const [diffPayMethod, setDiffPayMethod] = useState('Cash');
   const [catalogVariants, setCatalogVariants] = useState([]);
   const [submitting, setSubmitting] = useState(false);
 
@@ -41,7 +46,7 @@ export default function OrdersPage() {
       setOrders(ordData.orders || []);
       if (retRes.ok) {
         const retData = await retRes.json();
-        setReturns(retData.returns || []);
+        setExchanges(retData.returns || []);
       }
     } catch (err) {
       setError(err.message);
@@ -58,15 +63,14 @@ export default function OrdersPage() {
     }
   }, [authLoading, user, loadData]);
 
-  async function openReturnModal(order) {
+  async function openExchangeModal(order) {
     setModalOrder(order);
     const firstItem = order.items?.[0];
     setSelectedVariantId(firstItem ? String(firstItem.VariantID) : '');
-    setReturnType('Return');
-    setReturnQty(1);
+    setExchangeQty(1);
     setReason('');
     setReplacementVariantId('');
-    // Fetch active catalog variants for Exchange picker
+    setDiffPayMethod('Cash');
     try {
       const r = await fetch('/api/products?limit=100');
       const d = await r.json();
@@ -76,7 +80,11 @@ export default function OrdersPage() {
           if (v.StockQty > 0) {
             flat.push({
               VariantID: v.VariantID,
-              label: `${p.ProductName} — ${[v.Size, v.Color].filter(Boolean).join('/')} (${v.StockQty} in stock)`,
+              SellingPrice: Number(p.SellingPrice || 0),
+              StockQty: Number(v.StockQty || 0),
+              label: `${p.ProductName} — ${[v.Size, v.Color].filter(Boolean).join('/')} · ${formatLKR(
+                p.SellingPrice
+              )} (${v.StockQty} in stock)`,
             });
           }
         }
@@ -87,9 +95,43 @@ export default function OrdersPage() {
     }
   }
 
-  async function submitReturnRequest(e) {
+  const selectedOrderItem = useMemo(() => {
+    if (!modalOrder || !selectedVariantId) return null;
+    return (modalOrder.items || []).find(
+      (i) => String(i.VariantID) === String(selectedVariantId)
+    );
+  }, [modalOrder, selectedVariantId]);
+
+  const selectedReplacement = useMemo(() => {
+    if (!replacementVariantId) return null;
+    return catalogVariants.find((v) => String(v.VariantID) === String(replacementVariantId));
+  }, [catalogVariants, replacementVariantId]);
+
+  const qtyNum = Math.max(1, Number(exchangeQty || 1));
+  const originalPaid = useMemo(() => {
+    if (!modalOrder || !selectedOrderItem) return 0;
+    return calculatePaidAmountForItem({
+      orderSubTotal: modalOrder.SubTotal,
+      orderDiscount: modalOrder.Discount,
+      unitPrice: selectedOrderItem.UnitPrice,
+      quantity: qtyNum,
+    });
+  }, [modalOrder, selectedOrderItem, qtyNum]);
+
+  const replacementTotal = useMemo(() => {
+    if (!selectedReplacement) return 0;
+    return roundMoney(selectedReplacement.SellingPrice * qtyNum);
+  }, [selectedReplacement, qtyNum]);
+
+  const priceDifference = roundMoney(replacementTotal - originalPaid);
+  const isLowerValue = Boolean(selectedReplacement && priceDifference < -0.001);
+  const isRestrictedItem = Boolean(
+    selectedOrderItem && isHygieneRestrictedCategory(selectedOrderItem.CategoryName)
+  );
+
+  async function submitExchangeRequest(e) {
     e.preventDefault();
-    if (!modalOrder || !selectedVariantId) return;
+    if (!modalOrder || !selectedVariantId || !replacementVariantId) return;
     setSubmitting(true);
     try {
       const res = await fetch('/api/returns', {
@@ -98,21 +140,19 @@ export default function OrdersPage() {
         body: JSON.stringify({
           orderId: modalOrder.OrderID,
           variantId: Number(selectedVariantId),
-          quantity: Number(returnQty),
-          returnType,
+          quantity: qtyNum,
+          returnType: 'Exchange',
           reason: reason.trim(),
-          replacementVariantId:
-            returnType === 'Exchange' && replacementVariantId
-              ? Number(replacementVariantId)
-              : null,
+          replacementVariantId: Number(replacementVariantId),
+          differencePaymentMethod: priceDifference > 0 ? diffPayMethod : null,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        toast.error('Request failed', data.error || 'Could not submit request.');
+        toast.error('Exchange request failed', data.error || 'Could not submit request.');
         return;
       }
-      toast.success('Request submitted', 'Our team will review your request shortly.');
+      toast.success('Exchange requested', 'Our store supervisor will review your request shortly.');
       setModalOrder(null);
       loadData();
     } catch {
@@ -136,7 +176,9 @@ export default function OrdersPage() {
     return (
       <div className="mx-auto max-w-md px-4 py-16 text-center">
         <h1 className="font-serif text-3xl font-semibold text-obsidian">My Orders</h1>
-        <p className="mt-2 text-sm text-ink-muted">Sign in to view your order history and track deliveries.</p>
+        <p className="mt-2 text-sm text-ink-muted">
+          Sign in to view your order history and request exchanges.
+        </p>
         <Link
           href="/login?next=/orders"
           className="mt-6 inline-flex items-center gap-2 rounded-full bg-obsidian px-6 py-2.5 text-sm font-semibold text-bone"
@@ -155,8 +197,11 @@ export default function OrdersPage() {
           Order History
         </p>
         <h1 className="mt-1 font-serif text-3xl font-semibold text-obsidian sm:text-4xl">
-          My Orders & Returns
+          My Orders &amp; Exchanges
         </h1>
+        <p className="mt-1 text-xs text-ink-muted">
+          Exchanges Only (No Returns / No Refunds) · Equal or higher value within 7 days.
+        </p>
       </div>
 
       {error && (
@@ -184,7 +229,8 @@ export default function OrdersPage() {
       ) : (
         <div className="mt-6 space-y-5">
           {orders.map((order) => {
-            const orderReturns = returns.filter((r) => r.OrderID === order.OrderID);
+            const orderExchanges = exchanges.filter((r) => r.OrderID === order.OrderID);
+            const withinWindow = isWithinExchangeWindow(order.OrderDate);
             return (
               <div
                 key={order.OrderID}
@@ -240,30 +286,41 @@ export default function OrdersPage() {
                       </span>
                     )}
                   </div>
-                  {order.OrderStatus !== 'Cancelled' && (
-                    <button
-                      type="button"
-                      onClick={() => openReturnModal(order)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-linen bg-white px-3 py-1.5 font-semibold text-obsidian hover:bg-sand"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      Request Return / Exchange
-                    </button>
-                  )}
+                  {order.OrderStatus !== 'Cancelled' &&
+                    (withinWindow ? (
+                      <button
+                        type="button"
+                        onClick={() => openExchangeModal(order)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-linen bg-white px-3 py-1.5 font-semibold text-obsidian hover:bg-sand"
+                      >
+                        <Repeat className="h-3.5 w-3.5" />
+                        Request Exchange
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-ink-muted">
+                        7-day exchange window closed
+                      </span>
+                    ))}
                 </div>
 
-                {orderReturns.length > 0 && (
+                {orderExchanges.length > 0 && (
                   <div className="border-t border-linen bg-amber-50/40 px-4 py-2.5 sm:px-5">
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">
-                      Return / Exchange Requests
+                      Exchange History
                     </p>
                     <div className="mt-1.5 space-y-1">
-                      {orderReturns.map((ret) => (
-                        <div key={ret.ReturnID} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      {orderExchanges.map((ex) => (
+                        <div key={ex.ReturnID} className="flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span>
-                            <strong>{ret.ReturnType}</strong>: {ret.ProductName} × {ret.Quantity} — {ret.Reason}
+                            <strong>{ex.ReturnType === 'Return' ? 'Return (Legacy)' : 'Exchange'}</strong>: {ex.ProductName} × {ex.Quantity}
+                            {ex.ReplacementProductName && ` → ${ex.ReplacementProductName}`}
+                            {Number(ex.PriceDifference) > 0 &&
+                              ` · Diff ${formatLKR(ex.PriceDifference)}${
+                                ex.DifferencePaymentMethod ? ` (${ex.DifferencePaymentMethod})` : ''
+                              }`}
+                            {` — ${ex.Reason}`}
                           </span>
-                          <Badge tone={orderStatusTone(ret.Status)}>{ret.Status}</Badge>
+                          <Badge tone={orderStatusTone(ex.Status)}>{ex.Status}</Badge>
                         </div>
                       ))}
                     </div>
@@ -280,34 +337,14 @@ export default function OrdersPage() {
         onClose={() => setModalOrder(null)}
         title={
           modalOrder
-            ? `Return / Exchange — #OK-${String(modalOrder.OrderID).padStart(5, '0')}`
-            : 'Return Request'
+            ? `Request Exchange — #OK-${String(modalOrder.OrderID).padStart(5, '0')}`
+            : 'Request Exchange'
         }
-        subtitle="Requests are reviewed by our Kurunegala store supervisors."
+        subtitle="Exchanges only (no returns or refunds). Equal or higher value within 7 days."
       >
-        <form onSubmit={submitReturnRequest} className="space-y-4">
+        <form onSubmit={submitExchangeRequest} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-obsidian">Request Type</label>
-            <div className="mt-1.5 grid grid-cols-2 gap-2">
-              {['Return', 'Exchange'].map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setReturnType(t)}
-                  className={`rounded-lg border py-2 text-xs font-semibold ${
-                    returnType === t
-                      ? 'border-obsidian bg-obsidian text-bone'
-                      : 'border-linen bg-white text-obsidian'
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-obsidian">Item to {returnType}</label>
+            <label className="block text-xs font-semibold text-obsidian">Item to Exchange</label>
             <select
               value={selectedVariantId}
               onChange={(e) => setSelectedVariantId(e.target.value)}
@@ -322,24 +359,12 @@ export default function OrdersPage() {
             </select>
           </div>
 
-          {returnType === 'Exchange' && (
-            <div>
-              <label className="block text-xs font-semibold text-obsidian">
-                Replacement Item (In Stock)
-              </label>
-              <select
-                value={replacementVariantId}
-                onChange={(e) => setReplacementVariantId(e.target.value)}
-                required
-                className="mt-1.5 w-full rounded-lg border border-linen bg-white px-3 py-2 text-sm"
-              >
-                <option value="">Choose replacement…</option>
-                {catalogVariants.map((v) => (
-                  <option key={v.VariantID} value={v.VariantID}>
-                    {v.label}
-                  </option>
-                ))}
-              </select>
+          {isRestrictedItem && (
+            <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
+              <p>
+                For hygiene reasons, opened makeup and personal accessories ({selectedOrderItem.CategoryName}) cannot be exchanged online. If an item arrived defective, please visit our Kurunegala store for staff inspection.
+              </p>
             </div>
           )}
 
@@ -348,12 +373,84 @@ export default function OrdersPage() {
             <input
               type="number"
               min="1"
+              max={selectedOrderItem?.Quantity || 1}
               required
-              value={returnQty}
-              onChange={(e) => setReturnQty(e.target.value)}
+              value={exchangeQty}
+              onChange={(e) => setExchangeQty(e.target.value)}
               className="mt-1.5 w-full rounded-lg border border-linen bg-white px-3 py-2 text-sm"
             />
           </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-obsidian">
+              Replacement Size / Color / Product (Equal or Higher Value)
+            </label>
+            <select
+              value={replacementVariantId}
+              onChange={(e) => setReplacementVariantId(e.target.value)}
+              required
+              className="mt-1.5 w-full rounded-lg border border-linen bg-white px-3 py-2 text-sm"
+            >
+              <option value="">Choose replacement…</option>
+              {catalogVariants.map((v) => (
+                <option key={v.VariantID} value={v.VariantID} disabled={v.StockQty < qtyNum}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {selectedOrderItem && selectedReplacement && (
+            <div
+              className={`rounded-xl border p-3.5 text-xs space-y-1.5 ${
+                isLowerValue
+                  ? 'border-red-200 bg-red-50 text-red-900'
+                  : 'border-linen bg-sand/60 text-obsidian'
+              }`}
+            >
+              <div className="flex justify-between">
+                <span>Original paid value (after discount)</span>
+                <span className="font-semibold tabular-nums">{formatLKR(originalPaid)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Replacement value</span>
+                <span className="font-semibold tabular-nums">{formatLKR(replacementTotal)}</span>
+              </div>
+              <div className="flex justify-between border-t border-black/10 pt-1.5 font-bold">
+                <span>{isLowerValue ? 'Shortfall (not allowed)' : 'Balance to pay'}</span>
+                <span className="tabular-nums">{formatLKR(Math.abs(priceDifference))}</span>
+              </div>
+              {isLowerValue && (
+                <p className="pt-1 font-medium">
+                  Exchanges must be for equal or higher value. Please choose another item.
+                </p>
+              )}
+            </div>
+          )}
+
+          {!isLowerValue && selectedReplacement && priceDifference > 0 && (
+            <div>
+              <label className="block text-xs font-semibold text-obsidian">
+                How will you pay the difference ({formatLKR(priceDifference)})?
+              </label>
+              <div className="mt-1.5 grid grid-cols-2 gap-2">
+                {['Cash', 'Card'].map((method) => (
+                  <button
+                    key={method}
+                    type="button"
+                    onClick={() => setDiffPayMethod(method)}
+                    className={`rounded-lg border py-2 text-xs font-semibold ${
+                      diffPayMethod === method
+                        ? 'border-obsidian bg-obsidian text-bone'
+                        : 'border-linen bg-white text-obsidian'
+                    }`}
+                  >
+                    {method === 'Card' ? 'Card (In-store / Sim)' : 'Cash'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-semibold text-obsidian">Reason</label>
@@ -377,10 +474,10 @@ export default function OrdersPage() {
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || isLowerValue || isRestrictedItem}
               className="rounded-lg bg-obsidian px-4 py-2 text-xs font-semibold text-bone disabled:opacity-50"
             >
-              {submitting ? 'Submitting…' : 'Submit Request'}
+              {submitting ? 'Submitting…' : 'Submit Exchange Request'}
             </button>
           </div>
         </form>

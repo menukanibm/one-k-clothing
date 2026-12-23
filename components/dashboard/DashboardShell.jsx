@@ -31,7 +31,7 @@ const NAV_ITEMS = [
   { href: '/dashboard/orders', label: 'Online Orders', icon: ShoppingCart, perm: 'MANAGE_ONLINE_ORDERS' },
   { href: '/dashboard/products', label: 'Products', icon: Shirt, perm: 'VIEW_PRODUCTS_STAFF' },
   { href: '/dashboard/inventory', label: 'Inventory', icon: Boxes, perm: 'VIEW_INVENTORY' },
-  { href: '/dashboard/returns', label: 'Returns & Exchanges', icon: RotateCcw, perm: 'REQUEST_RETURN' },
+  { href: '/dashboard/returns', label: 'Exchanges', icon: RotateCcw, perm: 'REQUEST_RETURN' },
   { href: '/dashboard/suppliers', label: 'Suppliers', icon: Truck, perm: 'MANAGE_SUPPLIERS' },
   { href: '/dashboard/customers', label: 'Customers', icon: UserCheck, perm: 'VIEW_CUSTOMERS' },
   { href: '/dashboard/reports', label: 'Reports', icon: BarChart3, perm: 'VIEW_OWN_SALES_REPORT' },

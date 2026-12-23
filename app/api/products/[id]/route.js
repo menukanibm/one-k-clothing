@@ -3,6 +3,10 @@ import { getCurrentUser, requireAuth } from '@/lib/auth';
 import { getPool, sql, withTransaction } from '@/lib/db';
 import { canSeeCostPrice, isStaffRole, PERMISSIONS } from '@/lib/permissions';
 import {
+  buildProductMediaResponse,
+  validateAndNormalizeMedia,
+} from '@/lib/productMedia';
+import {
   createHttpError,
   jsonError,
   mapSqlError,
@@ -67,8 +71,20 @@ export async function GET(request, { params }) {
         ORDER BY VariantID
       `);
 
+    const mRes = await pool
+      .request()
+      .input('ProductId', sql.Int, productId)
+      .query(`
+        SELECT MediaId, ProductId, MediaType, MediaUrl, ColorName, SortOrder, CreatedAt
+        FROM dbo.ProductMedia
+        WHERE ProductId = @ProductId
+        ORDER BY SortOrder ASC, MediaId ASC
+      `);
+
+    const media = buildProductMediaResponse(mRes.recordset, product.ImageUrl);
+
     return NextResponse.json({
-      product: { ...product, variants: vRes.recordset },
+      product: { ...product, variants: vRes.recordset, media },
     });
   } catch (err) {
     console.error('Product GET error:', err.message);
@@ -92,6 +108,7 @@ export async function PUT(request, { params }) {
     const description = String(body.description || '').trim();
     const costPrice = parseNonNegativeNumber(body.costPrice);
     const sellingPrice = parseNonNegativeNumber(body.sellingPrice);
+    const hasMedia = Object.prototype.hasOwnProperty.call(body, 'media') && body.media !== undefined;
     const imageUrl = String(body.imageUrl || '').trim();
     const isActive = body.isActive === undefined ? true : Boolean(body.isActive);
     const variants = Array.isArray(body.variants) ? body.variants : null;
@@ -103,14 +120,42 @@ export async function PUT(request, { params }) {
     if (costPrice === null || sellingPrice === null) {
       return jsonError('Valid cost price and selling price are required.', 400);
     }
-    if (imageUrl && imageUrl.length > 255) {
-      return jsonError('Image URL must be 255 characters or fewer.', 400);
-    }
-    if (imageUrl && !/^https?:\/\//i.test(imageUrl)) {
-      return jsonError('Image URL must start with http:// or https://.', 400);
-    }
 
     const updated = await withTransaction(async (tx) => {
+      const existingRes = await new sql.Request(tx)
+        .input('ProductID', sql.Int, productId)
+        .query('SELECT ProductID, ImageUrl FROM dbo.Products WITH (UPDLOCK, ROWLOCK) WHERE ProductID = @ProductID');
+      const existingProduct = existingRes.recordset[0];
+      if (!existingProduct) {
+        throw createHttpError('Product not found.', 404);
+      }
+
+      // If `media` is omitted from PUT, leave existing media and ImageUrl untouched (unless explicit imageUrl provided)
+      let coverImageUrl = existingProduct.ImageUrl || null;
+      let normalizedMedia = null;
+
+      if (hasMedia) {
+        normalizedMedia = validateAndNormalizeMedia(body.media, {
+          existingImageUrl: existingProduct.ImageUrl,
+        });
+        coverImageUrl = normalizedMedia.coverImageUrl;
+      } else if (Object.prototype.hasOwnProperty.call(body, 'imageUrl') && body.imageUrl !== undefined) {
+        if (imageUrl && imageUrl.length > 255) {
+          throw createHttpError('Image URL must be 255 characters or fewer.', 400);
+        }
+        if (
+          imageUrl &&
+          imageUrl !== existingProduct.ImageUrl &&
+          !/^https:\/\/res\.cloudinary\.com\/ou0npwh8\//i.test(imageUrl)
+        ) {
+          throw createHttpError(
+            'Image URL must start with https://res.cloudinary.com/ou0npwh8/.',
+            400
+          );
+        }
+        coverImageUrl = imageUrl || null;
+      }
+
       const pRes = await new sql.Request(tx)
         .input('ProductID', sql.Int, productId)
         .input('ProductName', sql.NVarChar(150), productName)
@@ -119,7 +164,7 @@ export async function PUT(request, { params }) {
         .input('Description', sql.NVarChar(sql.MAX), description || null)
         .input('CostPrice', sql.Decimal(10, 2), costPrice)
         .input('SellingPrice', sql.Decimal(10, 2), sellingPrice)
-        .input('ImageUrl', sql.NVarChar(255), imageUrl || null)
+        .input('ImageUrl', sql.NVarChar(255), coverImageUrl || null)
         .input('IsActive', sql.Bit, isActive ? 1 : 0)
         .query(`
           UPDATE dbo.Products
@@ -138,6 +183,26 @@ export async function PUT(request, { params }) {
       const product = pRes.recordset[0];
       if (!product) {
         throw createHttpError('Product not found.', 404);
+      }
+
+      // Sync ProductMedia only when `media` key was explicitly provided in PUT body
+      if (hasMedia) {
+        await new sql.Request(tx)
+          .input('ProductId', sql.Int, productId)
+          .query('DELETE FROM dbo.ProductMedia WHERE ProductId = @ProductId');
+
+        for (const m of normalizedMedia.items) {
+          await new sql.Request(tx)
+            .input('ProductId', sql.Int, productId)
+            .input('MediaType', sql.VarChar(10), m.mediaType)
+            .input('MediaUrl', sql.NVarChar(500), m.mediaUrl)
+            .input('ColorName', sql.NVarChar(100), m.colorName)
+            .input('SortOrder', sql.Int, m.sortOrder)
+            .query(`
+              INSERT INTO dbo.ProductMedia (ProductId, MediaType, MediaUrl, ColorName, SortOrder)
+              VALUES (@ProductId, @MediaType, @MediaUrl, @ColorName, @SortOrder)
+            `);
+        }
       }
 
       if (variants) {
@@ -220,7 +285,20 @@ export async function PUT(request, { params }) {
         .input('ProductID', sql.Int, productId)
         .query('SELECT * FROM dbo.ProductVariants WHERE ProductID = @ProductID ORDER BY VariantID');
 
-      return { ...product, variants: vRes.recordset };
+      const mRes = await new sql.Request(tx)
+        .input('ProductId', sql.Int, productId)
+        .query(`
+          SELECT MediaId, ProductId, MediaType, MediaUrl, ColorName, SortOrder, CreatedAt
+          FROM dbo.ProductMedia
+          WHERE ProductId = @ProductId
+          ORDER BY SortOrder ASC, MediaId ASC
+        `);
+
+      return {
+        ...product,
+        variants: vRes.recordset,
+        media: buildProductMediaResponse(mRes.recordset, product.ImageUrl),
+      };
     });
 
     return NextResponse.json({ product: updated });

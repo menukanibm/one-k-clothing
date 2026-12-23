@@ -16,6 +16,7 @@ import {
 import { useCart } from '@/components/providers/CartProvider';
 import { useToast } from '@/components/ui/ToastProvider';
 import { Badge, Skeleton } from '@/components/ui/Feedback';
+import { ProductGallery } from '@/components/store/ProductGallery';
 import { formatLKR } from '@/lib/format';
 
 export default function ProductDetailPage() {
@@ -196,20 +197,19 @@ export default function ProductDetailPage() {
       </Link>
 
       <div className="mt-6 grid grid-cols-1 gap-8 md:grid-cols-2 lg:gap-12">
-        {/* Image */}
-        <div className="overflow-hidden rounded-2xl border border-linen bg-sand">
-          {product.ImageUrl ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
-              src={product.ImageUrl}
-              alt={product.ProductName}
-              className="aspect-[3/4] w-full object-cover"
-            />
-          ) : (
-            <div className="flex aspect-[3/4] w-full items-center justify-center font-serif text-4xl tracking-[0.2em] text-ink-muted/40">
-              ONE-K
-            </div>
-          )}
+        {/* Media Gallery (Images & Videos) */}
+        <div className="min-w-0">
+          <ProductGallery
+            media={
+              Array.isArray(product.media)
+                ? product.media
+                : product.ImageUrl
+                ? [{ MediaType: 'image', MediaUrl: product.ImageUrl, ColorName: null }]
+                : []
+            }
+            productName={product.ProductName}
+            selectedColor={selectedColor}
+          />
         </div>
 
         {/* Details */}
@@ -379,8 +379,8 @@ export default function ProductDetailPage() {
             <div className="flex items-start gap-2.5">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
               <div>
-                <p className="font-semibold text-obsidian">Easy 7-Day Exchanges</p>
-                <p className="mt-0.5">Unworn items with original tags may be exchanged online or in-store.</p>
+                <p className="font-semibold text-obsidian">7-Day Exchanges Only</p>
+                <p className="mt-0.5">No returns or refunds. Unworn items with tags may be exchanged for equal or higher value.</p>
               </div>
             </div>
           </div>

@@ -148,7 +148,7 @@ export default function DashboardOverviewPage() {
         >
           <div className="flex items-center justify-between text-ink-muted">
             <span className="text-xs font-semibold uppercase tracking-wider">
-              Pending Returns
+              Pending Exchanges
             </span>
             <RotateCcw className="h-4 w-4 text-accent" />
           </div>

@@ -1,6 +1,6 @@
 # ONE-K — Store Management System
 
-A full-stack retail storefront, POS billing terminal, inventory control, returns/exchanges, and analytics system for **ONE-K Clothing** in Kurunegala, Sri Lanka.
+A full-stack retail storefront, POS billing terminal, inventory control, exchanges, and analytics system for **ONE-K Clothing** in Kurunegala, Sri Lanka.
 
 ## Tech Stack
 - **Framework:** Next.js 16 (App Router, JavaScript only)
@@ -63,7 +63,7 @@ Permissions are enforced inside **every** API route handler against the live dat
 | Suppliers | Full | Full | — | — | — |
 | POS billing | Yes | Yes | Yes | Yes | — |
 | POS discounts | Any | Any | Up to configured limit | Up to configured limit | — |
-| Returns & exchanges | Approve | Approve | Approve | Request | Request (own orders) |
+| Exchanges (no returns/refunds) | Approve | Approve | Approve | Request | Request (own orders) |
 | Reports | All | Sales, stock, profit* | Cashier summaries | Own daily sales | — |
 
 *\*Profit and purchase figures in reports are clearly labeled as estimates based on current `CostPrice`, since historical cost is not stored per transaction.*

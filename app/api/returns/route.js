@@ -2,6 +2,13 @@ import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
 import { getPool, sql, withTransaction } from '@/lib/db';
 import { isStaffRole, PERMISSIONS } from '@/lib/permissions';
+import {
+  calculatePaidAmountForItem,
+  EXCHANGE_WINDOW_DAYS,
+  isHygieneRestrictedCategory,
+  isWithinExchangeWindow,
+} from '@/lib/exchanges';
+import { roundMoney } from '@/lib/format';
 import { createHttpError, jsonError, mapSqlError, parsePositiveInt } from '@/lib/http';
 
 export const runtime = 'nodejs';
@@ -40,6 +47,7 @@ export async function GET(request) {
         r.Status,
         r.ApprovedBy,
         r.RequestDate,
+        o.OrderDate,
         o.OrderType,
         o.OrderStatus,
         o.CustomerID,
@@ -50,11 +58,20 @@ export async function GET(request) {
         pv.SKU,
         p.ProductID,
         p.ProductName,
-        rm.ReplacementVariantID,
+        c.CategoryName,
+        COALESCE(ed.ReplacementVariantID, rm.ReplacementVariantID) AS ReplacementVariantID,
         rpv.Size AS ReplacementSize,
         rpv.Color AS ReplacementColor,
         rpv.SKU AS ReplacementSKU,
         rp.ProductName AS ReplacementProductName,
+        rp.SellingPrice AS ReplacementCurrentPrice,
+        ed.OriginalPaidAmount,
+        ed.ReplacementAmount,
+        ed.PriceDifference,
+        ed.DifferencePaymentMethod,
+        ISNULL(ed.IsDefective, 0) AS IsDefective,
+        ed.DefectiveNote,
+        md.FullName AS MarkedDefectiveByName,
         rm.ResolutionNote,
         rm.ProcessedAt,
         rq.FullName AS RequestedByName
@@ -64,10 +81,13 @@ export async function GET(request) {
       LEFT JOIN dbo.Users ap ON r.ApprovedBy = ap.UserID
       INNER JOIN dbo.ProductVariants pv ON r.VariantID = pv.VariantID
       INNER JOIN dbo.Products p ON pv.ProductID = p.ProductID
+      INNER JOIN dbo.Categories c ON p.CategoryID = c.CategoryID
       LEFT JOIN dbo.ReturnMeta rm ON r.ReturnID = rm.ReturnID
-      LEFT JOIN dbo.ProductVariants rpv ON rm.ReplacementVariantID = rpv.VariantID
+      LEFT JOIN dbo.ExchangeDetails ed ON r.ReturnID = ed.ReturnID
+      LEFT JOIN dbo.ProductVariants rpv ON COALESCE(ed.ReplacementVariantID, rm.ReplacementVariantID) = rpv.VariantID
       LEFT JOIN dbo.Products rp ON rpv.ProductID = rp.ProductID
       LEFT JOIN dbo.Users rq ON rm.RequestedBy = rq.UserID
+      LEFT JOIN dbo.Users md ON ed.MarkedDefectiveBy = md.UserID
       ${whereSql}
       ORDER BY
         CASE WHEN r.Status = 'Pending' THEN 0 ELSE 1 END,
@@ -75,10 +95,15 @@ export async function GET(request) {
         r.ReturnID DESC
     `);
 
-    return NextResponse.json({ returns: res.recordset });
+    const rows = res.recordset.map((row) => ({
+      ...row,
+      IsHygieneRestricted: isHygieneRestrictedCategory(row.CategoryName),
+    }));
+
+    return NextResponse.json({ returns: rows });
   } catch (err) {
-    console.error('Returns GET error:', err.message);
-    return jsonError('Failed to load returns and exchanges.', 500);
+    console.error('Exchanges GET error:', err.message);
+    return jsonError('Failed to load exchange requests.', 500);
   }
 }
 
@@ -88,56 +113,107 @@ export async function POST(request) {
 
   try {
     const body = await request.json().catch(() => ({}));
+    const rawType = String(body.returnType || 'Exchange').trim();
+
+    // STRICT server-side Exchanges-Only rule: reject Return/Refund requests
+    if (rawType.toLowerCase() !== 'exchange') {
+      return jsonError(
+        'Returns and refunds are not accepted. ONE-K operates an Exchanges Only policy (equal or higher value within 7 days).',
+        400
+      );
+    }
+
     const orderId = parsePositiveInt(body.orderId);
     const variantId = parsePositiveInt(body.variantId);
     const quantity = parsePositiveInt(body.quantity);
-    const returnType = body.returnType === 'Exchange' ? 'Exchange' : 'Return';
     const reason = String(body.reason || '').trim().slice(0, 255);
-    const replacementVariantId =
-      returnType === 'Exchange' && body.replacementVariantId
-        ? parsePositiveInt(body.replacementVariantId)
-        : null;
+    const replacementVariantId = parsePositiveInt(body.replacementVariantId);
+    const rawDiffPayMethod = body.differencePaymentMethod
+      ? String(body.differencePaymentMethod).trim()
+      : '';
+    const isStaff = isStaffRole(user.RoleName);
+
+    // Only staff can mark an item as defective on arrival
+    const isDefective = isStaff && Boolean(body.isDefective);
+    const defectiveNote = isDefective
+      ? String(body.defectiveNote || '').trim().slice(0, 255) || null
+      : null;
 
     if (!orderId || !variantId || !quantity) {
       return jsonError('Order ID, item variant, and positive quantity are required.', 400);
     }
     if (!reason) {
-      return jsonError('Please provide a reason for the return or exchange.', 400);
+      return jsonError('Please provide a reason for the exchange.', 400);
     }
-    if (returnType === 'Exchange' && !replacementVariantId) {
-      return jsonError('Please choose a replacement item/variant for an exchange.', 400);
+    if (!replacementVariantId) {
+      return jsonError('Please choose a replacement item/variant for the exchange.', 400);
+    }
+    if (rawDiffPayMethod && !['Cash', 'Card'].includes(rawDiffPayMethod)) {
+      return jsonError('Price difference payment method must be Cash or Card.', 400);
     }
 
     const created = await withTransaction(async (tx) => {
       const orderRes = await new sql.Request(tx)
         .input('OrderID', sql.Int, orderId)
-        .query('SELECT OrderID, CustomerID, OrderStatus FROM dbo.Orders WITH (UPDLOCK, ROWLOCK) WHERE OrderID = @OrderID');
+        .query(`
+          SELECT OrderID, CustomerID, OrderType, OrderDate, SubTotal, Discount, TotalAmount, OrderStatus
+          FROM dbo.Orders WITH (UPDLOCK, ROWLOCK)
+          WHERE OrderID = @OrderID
+        `);
 
       const order = orderRes.recordset[0];
       if (!order) throw createHttpError('Order not found.', 404);
 
-      if (!isStaffRole(user.RoleName) && order.CustomerID !== user.UserID) {
-        throw createHttpError('You can only request returns for your own orders.', 403);
+      if (!isStaff && order.CustomerID !== user.UserID) {
+        throw createHttpError('You can only request exchanges for your own orders.', 403);
       }
       if (order.OrderStatus === 'Cancelled') {
-        throw createHttpError('Cannot request a return for a cancelled order.', 400);
+        throw createHttpError('Cannot request an exchange for a cancelled order.', 400);
       }
 
-      // Check purchased quantity for this variant on this order
+      // 7-day window check
+      // Note: OrderMeta does not store DeliveredAt yet, so OrderDate is used for both In-Store and Online.
+      if (!isWithinExchangeWindow(order.OrderDate)) {
+        throw createHttpError(
+          `The ${EXCHANGE_WINDOW_DAYS}-day exchange window has expired for this order (order date: ${new Date(
+            order.OrderDate
+          ).toISOString().slice(0, 10)}).`,
+          400
+        );
+      }
+
+      // Purchased quantity & historical UnitPrice + Category of returned item
       const boughtRes = await new sql.Request(tx)
         .input('OrderID', sql.Int, orderId)
         .input('VariantID', sql.Int, variantId)
         .query(`
-          SELECT ISNULL(SUM(Quantity), 0) AS BoughtQty
-          FROM dbo.OrderItems
-          WHERE OrderID = @OrderID AND VariantID = @VariantID
+          SELECT
+            SUM(oi.Quantity) AS BoughtQty,
+            SUM(oi.Quantity * oi.UnitPrice) AS BoughtGross,
+            MAX(p.ProductName) AS ProductName,
+            MAX(c.CategoryName) AS CategoryName
+          FROM dbo.OrderItems oi
+          INNER JOIN dbo.ProductVariants pv ON oi.VariantID = pv.VariantID
+          INNER JOIN dbo.Products p ON pv.ProductID = p.ProductID
+          INNER JOIN dbo.Categories c ON p.CategoryID = c.CategoryID
+          WHERE oi.OrderID = @OrderID AND oi.VariantID = @VariantID
         `);
-      const boughtQty = Number(boughtRes.recordset[0]?.BoughtQty || 0);
+
+      const boughtRow = boughtRes.recordset[0];
+      const boughtQty = Number(boughtRow?.BoughtQty || 0);
       if (boughtQty <= 0) {
         throw createHttpError('That item was not part of the specified order.', 400);
       }
 
-      // Check already approved + pending return quantity
+      // Hygiene category check (Accessories & Makeup) — blocked unless staff marks defective on arrival
+      if (isHygieneRestrictedCategory(boughtRow.CategoryName) && !isDefective) {
+        throw createHttpError(
+          `For hygiene reasons, items in "${boughtRow.CategoryName}" cannot be exchanged unless inspected and marked as defective on arrival by store staff.`,
+          400
+        );
+      }
+
+      // Check already approved + pending quantity for this order & variant
       const usedRes = await new sql.Request(tx)
         .input('OrderID', sql.Int, orderId)
         .input('VariantID', sql.Int, variantId)
@@ -151,7 +227,7 @@ export async function POST(request) {
 
       if (quantity > remaining) {
         throw createHttpError(
-          `Return quantity exceeds eligible balance. Bought: ${boughtQty}, already returned/pending: ${usedQty}, remaining eligible: ${Math.max(
+          `Exchange quantity exceeds eligible balance. Bought: ${boughtQty}, already exchanged/pending: ${usedQty}, remaining eligible: ${Math.max(
             0,
             remaining
           )}.`,
@@ -159,27 +235,64 @@ export async function POST(request) {
         );
       }
 
-      // Validate replacement variant exists for exchange
-      if (replacementVariantId) {
-        const repRes = await new sql.Request(tx)
-          .input('VariantID', sql.Int, replacementVariantId)
-          .query(`
-            SELECT pv.VariantID, pv.StockQty, p.ProductName, p.IsActive
-            FROM dbo.ProductVariants pv
-            INNER JOIN dbo.Products p ON pv.ProductID = p.ProductID
-            WHERE pv.VariantID = @VariantID
-          `);
-        const rep = repRes.recordset[0];
-        if (!rep || !rep.IsActive) {
-          throw createHttpError('Selected replacement variant is not available.', 404);
+      // Load authoritative replacement variant & current SellingPrice from DB
+      const repRes = await new sql.Request(tx)
+        .input('VariantID', sql.Int, replacementVariantId)
+        .query(`
+          SELECT pv.VariantID, pv.StockQty, p.ProductName, p.SellingPrice, p.IsActive
+          FROM dbo.ProductVariants pv
+          INNER JOIN dbo.Products p ON pv.ProductID = p.ProductID
+          WHERE pv.VariantID = @VariantID
+        `);
+      const rep = repRes.recordset[0];
+      if (!rep || !rep.IsActive) {
+        throw createHttpError('Selected replacement variant is not available.', 404);
+      }
+      if (Number(rep.StockQty) < quantity) {
+        throw createHttpError(
+          `Insufficient stock for replacement "${rep.ProductName}". Available: ${rep.StockQty}, requested: ${quantity}.`,
+          409
+        );
+      }
+
+      // Server-side paid value calculation (after order-level discount!)
+      const avgUnitPaidBeforeDisc = Number(boughtRow.BoughtGross) / boughtQty;
+      const originalPaidAmount = calculatePaidAmountForItem({
+        orderSubTotal: order.SubTotal,
+        orderDiscount: order.Discount,
+        unitPrice: avgUnitPaidBeforeDisc,
+        quantity,
+      });
+      const replacementAmount = roundMoney(Number(rep.SellingPrice) * quantity);
+
+      if (replacementAmount + 0.001 < originalPaidAmount) {
+        throw createHttpError(
+          `Exchanges must be for equal or higher value. Paid for original item (after discount): Rs. ${originalPaidAmount.toFixed(
+            2
+          )}, selected replacement value: Rs. ${replacementAmount.toFixed(2)}.`,
+          400
+        );
+      }
+
+      const priceDifference = roundMoney(Math.max(0, replacementAmount - originalPaidAmount));
+      let differencePaymentMethod = null;
+      if (priceDifference > 0) {
+        if (!['Cash', 'Card'].includes(rawDiffPayMethod)) {
+          throw createHttpError(
+            `Please select how the price difference of Rs. ${priceDifference.toFixed(
+              2
+            )} will be paid (Cash or Card).`,
+            400
+          );
         }
+        differencePaymentMethod = rawDiffPayMethod;
       }
 
       const insRes = await new sql.Request(tx)
         .input('OrderID', sql.Int, orderId)
         .input('VariantID', sql.Int, variantId)
         .input('Quantity', sql.Int, quantity)
-        .input('ReturnType', sql.NVarChar(20), returnType)
+        .input('ReturnType', sql.NVarChar(20), 'Exchange')
         .input('Reason', sql.NVarChar(255), reason)
         .query(`
           INSERT INTO dbo.ReturnsExchanges (OrderID, VariantID, Quantity, ReturnType, Reason, Status)
@@ -197,13 +310,45 @@ export async function POST(request) {
           VALUES (@ReturnID, @ReplacementVariantID, @RequestedBy)
         `);
 
-      return { ...ret, ReplacementVariantID: replacementVariantId };
+      await new sql.Request(tx)
+        .input('ReturnID', sql.Int, ret.ReturnID)
+        .input('ReplacementVariantID', sql.Int, replacementVariantId)
+        .input('Quantity', sql.Int, quantity)
+        .input('OriginalPaidAmount', sql.Decimal(10, 2), originalPaidAmount)
+        .input('ReplacementAmount', sql.Decimal(10, 2), replacementAmount)
+        .input('PriceDifference', sql.Decimal(10, 2), priceDifference)
+        .input('DifferencePaymentMethod', sql.NVarChar(20), differencePaymentMethod)
+        .input('IsDefective', sql.Bit, isDefective ? 1 : 0)
+        .input('DefectiveNote', sql.NVarChar(255), defectiveNote)
+        .input('MarkedDefectiveBy', sql.Int, isDefective ? user.UserID : null)
+        .query(`
+          INSERT INTO dbo.ExchangeDetails (
+            ReturnID, ReplacementVariantID, Quantity,
+            OriginalPaidAmount, ReplacementAmount, PriceDifference,
+            DifferencePaymentMethod, IsDefective, DefectiveNote, MarkedDefectiveBy
+          )
+          VALUES (
+            @ReturnID, @ReplacementVariantID, @Quantity,
+            @OriginalPaidAmount, @ReplacementAmount, @PriceDifference,
+            @DifferencePaymentMethod, @IsDefective, @DefectiveNote, @MarkedDefectiveBy
+          )
+        `);
+
+      return {
+        ...ret,
+        ReplacementVariantID: replacementVariantId,
+        OriginalPaidAmount: originalPaidAmount,
+        ReplacementAmount: replacementAmount,
+        PriceDifference: priceDifference,
+        DifferencePaymentMethod: differencePaymentMethod,
+        IsDefective: isDefective,
+      };
     });
 
     return NextResponse.json({ returnRequest: created }, { status: 201 });
   } catch (err) {
-    console.error('Returns POST error:', err.message);
-    const mapped = mapSqlError(err, 'Failed to submit return request.');
+    console.error('Exchange POST error:', err.message);
+    const mapped = mapSqlError(err, 'Failed to submit exchange request.');
     return jsonError(mapped.message, mapped.status);
   }
 }

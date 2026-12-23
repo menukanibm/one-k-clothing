@@ -115,10 +115,12 @@ export async function GET(request) {
           pv.SKU,
           p.ProductID,
           p.ProductName,
-          p.ImageUrl
+          p.ImageUrl,
+          c.CategoryName
         FROM dbo.OrderItems oi
         INNER JOIN dbo.ProductVariants pv ON oi.VariantID = pv.VariantID
         INNER JOIN dbo.Products p ON pv.ProductID = p.ProductID
+        INNER JOIN dbo.Categories c ON p.CategoryID = c.CategoryID
         WHERE oi.OrderID IN (${params.join(',')})
         ORDER BY oi.OrderItemID
       `);

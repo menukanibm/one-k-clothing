@@ -3,7 +3,7 @@ import { ArrowLeft, FileText } from 'lucide-react';
 
 export const metadata = {
   title: 'Terms of Service',
-  description: 'Terms governing orders, payments, returns, exchanges, and accounts at ONE-K.',
+  description: 'Terms governing orders, payments, exchanges, and accounts at ONE-K.',
 };
 
 export default function TermsOfServicePage() {
@@ -51,19 +51,20 @@ export default function TermsOfServicePage() {
 
         <section>
           <h2 className="font-serif text-xl font-semibold text-obsidian">
-            3. Returns &amp; Exchanges
+            3. Exchanges Only (No Returns / No Refunds)
           </h2>
           <p className="mt-2 text-ink-muted">
-            Unworn, unwashed items with original tags intact may be requested for return or exchange within <strong className="text-obsidian">7 days</strong> of purchase or delivery. You can submit a request directly from your{' '}
+            <strong className="text-obsidian">We do not accept returns or offer refunds.</strong> Unworn, unwashed items with original tags intact may be submitted for exchange within <strong className="text-obsidian">7 days</strong> of purchase (in-store) or delivery (online), through your{' '}
             <Link href="/orders" className="font-semibold text-accent hover:underline">
               My Orders
             </Link>{' '}
-            page or bring the item with your receipt to our Kurunegala store.
+            page or at our Kurunegala store.
           </p>
           <ul className="mt-3 list-disc space-y-1.5 pl-5 text-ink-muted">
-            <li>Exchanges depend on available stock for the requested size or color.</li>
-            <li>For hygiene reasons, opened makeup or personal accessories are not eligible unless defective on arrival.</li>
-            <li>All return and exchange requests are subject to review and approval by a store supervisor.</li>
+            <li>Exchanges are only for items of <strong className="text-obsidian">equal or higher value</strong>. The customer pays any price difference (Cash or Card).</li>
+            <li>Exchanges depend on available stock of the requested size, color, or product.</li>
+            <li>For hygiene reasons, opened makeup and personal accessories cannot be exchanged unless defective on arrival.</li>
+            <li>Every exchange request requires review and approval by a store supervisor or higher.</li>
           </ul>
         </section>
 
@@ -72,7 +73,7 @@ export default function TermsOfServicePage() {
             4. Account Usage
           </h2>
           <p className="mt-2 text-ink-muted">
-            You are responsible for keeping your account credentials and email verification codes confidential and for providing accurate contact and delivery information. Accounts found misusing the ordering, return, or verification systems may be deactivated at our discretion. If you link your account via Google Sign-In, password login is disabled to protect your account.
+            You are responsible for keeping your account credentials and email verification codes confidential and for providing accurate contact and delivery information. Accounts found misusing the ordering, exchange, or verification systems may be deactivated at our discretion. If you link your account via Google Sign-In, password login is disabled to protect your account.
           </p>
         </section>
 
