@@ -81,7 +81,15 @@ export function StoreFooter({ settings = {} }) {
 
         <div className="mt-12 flex flex-col items-center justify-between gap-3 border-t border-white/10 pt-6 text-xs text-bone/55 sm:flex-row">
           <p>© {new Date().getFullYear()} {storeName}. All rights reserved.</p>
-          <p>Prices shown in Sri Lankan Rupees (LKR)</p>
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <Link href="/privacy" className="hover:text-white transition-colors">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="hover:text-white transition-colors">
+              Terms of Service
+            </Link>
+            <span>Prices in LKR</span>
+          </div>
         </div>
       </div>
     </footer>

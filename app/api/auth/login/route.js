@@ -54,7 +54,9 @@ export async function POST(request) {
           u.RoleID,
           r.RoleName,
           u.IsActive,
-          ISNULL(us.MustChangePassword, 0) AS MustChangePassword
+          ISNULL(us.MustChangePassword, 0) AS MustChangePassword,
+          ISNULL(us.EmailVerified, 0) AS EmailVerified,
+          ISNULL(us.AuthProvider, N'password') AS AuthProvider
         FROM dbo.Users u
         INNER JOIN dbo.Roles r ON u.RoleID = r.RoleID
         LEFT JOIN dbo.UserSecurity us ON u.UserID = us.UserID
@@ -88,6 +90,8 @@ export async function POST(request) {
       RoleID: user.RoleID,
       RoleName: user.RoleName,
       MustChangePassword: Boolean(user.MustChangePassword),
+      EmailVerified: Boolean(user.EmailVerified),
+      AuthProvider: user.AuthProvider || 'password',
     };
 
     const res = NextResponse.json({ user: safeUser });

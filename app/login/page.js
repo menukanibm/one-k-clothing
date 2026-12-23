@@ -2,11 +2,23 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Eye, EyeOff, ArrowRight, Loader2 } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useToast } from '@/components/ui/ToastProvider';
 import { isStaffRole } from '@/lib/permissions';
+import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
+
+const OAUTH_ERROR_MESSAGES = {
+  google_cancelled: 'Google sign-in was cancelled. You can try again or sign in with your email and password.',
+  google_invalid_state: 'Your Google sign-in session expired or could not be verified. Please try again.',
+  google_token_failed: 'Could not complete sign-in with Google. Please try again.',
+  google_profile_failed: 'Could not retrieve your Google profile. Please try again.',
+  google_email_unverified: 'Your Google account email is not verified by Google. Please use a verified account.',
+  google_not_configured: 'Google Sign-In is not configured on the server yet. Please contact the administrator.',
+  account_disabled: 'This account has been deactivated. Please contact the store administrator.',
+  google_failed: 'Something went wrong during Google sign-in. Please try again.',
+};
 
 function LoginForm() {
   const router = useRouter();
@@ -19,6 +31,13 @@ function LoginForm() {
   const [showPw, setShowPw] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const errCode = searchParams.get('error');
+    if (errCode && OAUTH_ERROR_MESSAGES[errCode]) {
+      setError(OAUTH_ERROR_MESSAGES[errCode]);
+    }
+  }, [searchParams]);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -92,7 +111,19 @@ function LoginForm() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <div className="mt-6">
+          <GoogleSignInButton label="Continue with Google" disabled={submitting} />
+        </div>
+
+        <div className="my-5 flex items-center gap-3">
+          <div className="h-px flex-1 bg-linen" />
+          <span className="text-[11px] font-medium uppercase tracking-wider text-ink-muted">
+            or sign in with email
+          </span>
+          <div className="h-px flex-1 bg-linen" />
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="email" className="block text-xs font-semibold uppercase tracking-wider text-obsidian">
               Email Address

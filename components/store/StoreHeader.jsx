@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useCart } from '@/components/providers/CartProvider';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { isStaffRole } from '@/lib/permissions';
+import { isStaffRole, shouldShowRoleBadge } from '@/lib/permissions';
 
 export function StoreHeader({ storeName = 'ONE-K' }) {
   const pathname = usePathname();
@@ -140,9 +140,11 @@ export function StoreHeader({ storeName = 'ONE-K' }) {
                         {user.FullName}
                       </p>
                       <p className="truncate text-xs text-ink-muted">{user.Email}</p>
-                      <span className="mt-1 inline-block rounded-full bg-sand px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent">
-                        {user.RoleName}
-                      </span>
+                      {shouldShowRoleBadge(user.RoleName) && (
+                        <span className="mt-1 inline-block rounded-full bg-sand px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent">
+                          {user.RoleName}
+                        </span>
+                      )}
                     </div>
                     <div className="p-1.5 text-sm">
                       {isStaffRole(user.RoleName) && (

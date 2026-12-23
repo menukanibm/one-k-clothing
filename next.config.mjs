@@ -9,7 +9,7 @@ const nextConfig = {
       },
     ],
   },
-  serverExternalPackages: ['mssql', 'bcryptjs'],
+  serverExternalPackages: ['mssql', 'bcryptjs', 'nodemailer'],
 };
 
 export default nextConfig;

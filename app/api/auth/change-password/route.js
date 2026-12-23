@@ -9,6 +9,13 @@ export async function POST(request) {
   const { user, error } = await requireAuth(request);
   if (error) return error;
 
+  if (user.AuthProvider === 'google') {
+    return jsonError(
+      'This account uses Google Sign-In and does not have a password. Manage your security settings in your Google account.',
+      400
+    );
+  }
+
   try {
     const body = await request.json().catch(() => ({}));
     const currentPassword = String(body.currentPassword || '');
